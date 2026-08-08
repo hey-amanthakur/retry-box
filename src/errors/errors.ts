@@ -94,3 +94,14 @@ export function abortErrorFromSignal(signal: AbortSignal): Error {
   if (reason instanceof Error) return reason;
   return new AbortError();
 }
+
+/**
+ * True for any cancellation error, whether it is this package's `AbortError`,
+ * a `DOMException`, or a plain error carrying the standard `'AbortError'` name.
+ */
+export function isAbortError(error: unknown): boolean {
+  return (
+    error instanceof AbortError ||
+    (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError')
+  );
+}

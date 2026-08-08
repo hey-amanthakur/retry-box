@@ -5,12 +5,10 @@ import type { RetryContext } from '../types/retry-context.js';
 import type { RetryDecision } from '../types/retry-decision.js';
 import type { RetryResult } from '../types/retry-result.js';
 import type { ExhaustedInfo, RetryHooks, RetryInfo } from '../events/events.js';
-import { RetryExhaustedError } from '../errors/errors.js';
+import { RetryExhaustedError, CircuitOpenError, abortErrorFromSignal, isAbortError } from '../errors/errors.js';
 import type { ExhaustionReason } from '../errors/errors.js';
 import type { BudgetExhaustReason } from '../budget/retry-budget.js';
-import { CircuitOpenError } from '../errors/errors.js';
 import { sleep, runWithTimeout } from '../timeout/timeout.js';
-import { abortErrorFromSignal } from '../errors/errors.js';
 
 export type RetryOperation<T> = (signal: AbortSignal) => T | Promise<T>;
 
@@ -18,7 +16,7 @@ export type RetryOperation<T> = (signal: AbortSignal) => T | Promise<T>;
 const MAX_DELAY_MS = 0x7fffffff;
 
 function sanitizeDelay(delay: number): number {
-  if (Number.isNaN(delay)) return 0;
+  if (typeof delay !== 'number' || Number.isNaN(delay)) return 0;
   if (!Number.isFinite(delay)) return MAX_DELAY_MS;
   if (delay < 0) return 0;
   return Math.min(delay, MAX_DELAY_MS);
@@ -81,6 +79,7 @@ export class Execution {
       try {
         value = await runWithTimeout(operation, this.options.timeout ?? this.policy.timeout, this.attempt, signal);
       } catch (error) {
+        if (isAbortError(error)) throw error;
         this.lastError = error;
         const context = this.snapshot();
         safeCall(this.hooks.onFailure, [context, error]);

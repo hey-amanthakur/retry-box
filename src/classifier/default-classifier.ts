@@ -1,5 +1,5 @@
 import type { RetryClassifier } from './retry-classifier.js';
-import { AbortError, CircuitOpenError, TimeoutError } from '../errors/errors.js';
+import { CircuitOpenError, TimeoutError, isAbortError } from '../errors/errors.js';
 
 /**
  * Well-known transient Node.js error codes. These are retried by the default
@@ -20,13 +20,6 @@ export const TRANSIENT_ERROR_CODES: ReadonlySet<string> = new Set([
   'EADDRINUSE',
   'EADDRNOTAVAIL',
 ]);
-
-function isAbortError(error: unknown): boolean {
-  return (
-    error instanceof AbortError ||
-    (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError')
-  );
-}
 
 function errorCode(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) return undefined;

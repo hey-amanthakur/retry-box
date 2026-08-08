@@ -38,6 +38,32 @@ test('returns a non-promise value', async () => {
   assert.equal(await engine.run(() => 42), 42);
 });
 
+test('a non-numeric delay from the strategy is treated as zero instead of a 24.8-day sleep', async () => {
+  const engine = new RetryEngine({
+    maxAttempts: 3,
+    classifier: alwaysRetryClassifier,
+    strategy: { getDelay: () => 'oops' as unknown as number },
+  });
+  const started = Date.now();
+  await assert.rejects(() => engine.run(() => {
+    throw new Error('boom');
+  }), (err: unknown) => (err as Error).message === 'boom');
+  assert.ok(Date.now() - started < 2000, 'non-numeric delay must not hang');
+});
+
+test('a non-numeric retryAfter is treated as zero', async () => {
+  const engine = new RetryEngine({
+    maxAttempts: 2,
+    classifier: { classify: () => ({ retry: true, retryAfter: 'oops' as unknown as number }) },
+    strategy: { getDelay: () => 1000 },
+  });
+  const started = Date.now();
+  await assert.rejects(() => engine.run(() => {
+    throw new Error('boom');
+  }));
+  assert.ok(Date.now() - started < 2000, 'non-numeric retryAfter must not hang');
+});
+
 test('retries until success', async () => {
   const engine = new RetryEngine({
     maxAttempts: 5,

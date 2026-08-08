@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { RetryEngine } from '../src/engine/retry-engine.js';
 import { fixed } from '../src/strategy/index.js';
 import { alwaysRetryClassifier } from '../src/classifier/default-classifier.js';
+import { CircuitBreaker } from '../src/circuit-breaker/circuit-breaker.js';
 import { AbortError } from '../src/errors/errors.js';
 
 function transientError(): NodeJS.ErrnoException {
@@ -117,4 +118,47 @@ test('an operation that aborts itself is not retried', async () => {
     (err: unknown) => err instanceof AbortError,
   );
   assert.equal(calls, 1);
+});
+
+test('a cancelled attempt is not recorded as a circuit-breaker failure', async () => {
+  const breaker = new CircuitBreaker({ failureThreshold: 1 });
+  const engine = new RetryEngine({
+    maxAttempts: 5,
+    classifier: alwaysRetryClassifier,
+    circuitBreaker: breaker,
+  });
+  const controller = new AbortController();
+  const cooperative = (signal: AbortSignal) =>
+    new Promise<never>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  setTimeout(() => controller.abort(), 20);
+  await assert.rejects(() => engine.run(cooperative, { signal: controller.signal }), (err: unknown) => {
+    assert.equal((err as Error).name, 'AbortError');
+    return true;
+  });
+  assert.equal(breaker.state, 'closed', 'cancellation must not trip the breaker');
+});
+
+test('a cancelled attempt does not fire failure or exhausted hooks', async () => {
+  const events: string[] = [];
+  const engine = new RetryEngine({
+    maxAttempts: 5,
+    classifier: alwaysRetryClassifier,
+    hooks: {
+      onFailure: () => events.push('onFailure'),
+      onExhausted: () => events.push('onExhausted'),
+    },
+  });
+  const controller = new AbortController();
+  const cooperative = (signal: AbortSignal) =>
+    new Promise<never>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  setTimeout(() => controller.abort(), 20);
+  await assert.rejects(() => engine.run(cooperative, { signal: controller.signal }), (err: unknown) => {
+    assert.equal((err as Error).name, 'AbortError');
+    return true;
+  });
+  assert.deepEqual(events, [], 'cancellation must not be reported as a failure');
 });
